@@ -39,7 +39,7 @@ describe("bootstrap", () => {
       },
     });
 
-    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(15);
+    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(16);
   });
 });
 
@@ -309,6 +309,44 @@ describe("Skin API", () => {
 });
 
 describe("composer regressions", () => {
+  it.each(["side-chat", "subagent", "codex-main-thread"])("preserves the %s prompt during bootstrap, updates and disconnect", async (kind) => {
+    let side, sideFooter, prompt;
+    const window = installRuntime({
+      fixture: "modernScrollingComposer",
+      preload(w) {
+        const mainScroll = w.document.querySelector('.thread-scroll-container');
+        mainScroll.dataset.pipAnchorHost = 'codex-main-thread';
+        side = mainScroll.cloneNode(true);
+        side.dataset.pipAnchorHost = kind;
+        sideFooter = side.querySelector('[data-thread-scroll-footer]');
+        prompt = w.document.createElement('textarea');
+        prompt.value = 'Unsent prompt';
+        sideFooter.append(prompt);
+        const panel = w.document.createElement('aside');
+        panel.dataset.appShellFocusArea = 'right-panel';
+        panel.append(side);
+        w.document.querySelector('main').prepend(panel);
+      },
+    });
+    expect(prompt.isConnected).toBe(true);
+    window.__CODEX_SKIN_LITE__.apply(evaPayload());
+    await nextFrame(window);
+    expect(sideFooter.parentElement).toBe(side);
+    expect(prompt.value).toBe('Unsent prompt');
+    expect(sideFooter.style.position).toBe('');
+    expect(sideFooter.querySelector('[data-composer-surface-variant]').hasAttribute('data-ds-part')).toBe(false);
+    const mainScroll = [...window.document.querySelectorAll('[data-pip-anchor-host="codex-main-thread"]')].find(node => !node.closest('aside'));
+    expect(mainScroll.querySelector('[data-thread-scroll-footer]').style.position).toBe('fixed');
+    const dynamicSide = side.cloneNode(true);
+    side.parentElement.append(dynamicSide);
+    await nextFrame(window);
+    expect(dynamicSide.querySelector('textarea')).not.toBeNull();
+    window.__CODEX_SKIN_LITE__.apply({...evaPayload(2), conversationCentered:true});
+    expect(mainScroll.querySelector('[data-pip-obstacle="thread-footer"]').style.maxWidth).toBe('900px');
+    expect(sideFooter.querySelector('[data-pip-obstacle="thread-footer"]').style.maxWidth).toBe('');
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(prompt.isConnected).toBe(true);
+  });
   it("applies background image source options without changing content opacity", async () => {
     const window = installRuntime({ fixture: "modernThread" });
 
@@ -369,7 +407,7 @@ describe("composer regressions", () => {
     expect(footer.getAttribute("style")).toBe(originalStyle);
   });
 
-  it("removes the old footer when a chat route mounts a replacement footer", async () => {
+  it("restores but never deletes the old native footer when a route replaces it", async () => {
     const window = installRuntime({ fixture: "modernScrollingComposer" });
     const scroll = window.document.querySelector(".thread-scroll-container");
     const originalFooter = window.document.querySelector(
@@ -385,9 +423,10 @@ describe("composer regressions", () => {
     scroll.append(replacementFooter);
     await nextFrame(window);
 
-    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(1);
+    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(2);
     expect(replacementFooter.parentElement).toBe(scroll);
-    expect(originalFooter.isConnected).toBe(false);
+    expect(originalFooter.isConnected).toBe(true);
+    expect(originalFooter.style.position).toBe('');
   });
 
   it("removes a stale footer left by the previous docking runtime", () => {
@@ -420,7 +459,7 @@ describe("composer regressions", () => {
     expect(legacyFooter.isConnected).toBe(false);
   });
 
-  it("deduplicates native footers left in the active scroll surface", () => {
+  it("leaves native footer lifecycle to Codex even within the same scroll surface", () => {
     const window = installRuntime({
       fixture: "modernScrollingComposer",
       preload(currentWindow) {
@@ -438,10 +477,10 @@ describe("composer regressions", () => {
       },
     });
 
-    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(1);
+    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(2);
   });
 
-  it("removes an unmarked stale footer outside the active scroll surface", () => {
+  it("preserves unmarked native footers outside the active scroll surface", () => {
     let staleFooter;
     const window = installRuntime({
       fixture: "modernScrollingComposer",
@@ -460,8 +499,8 @@ describe("composer regressions", () => {
       },
     });
 
-    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(1);
-    expect(staleFooter.isConnected).toBe(false);
+    expect(window.document.querySelectorAll("[data-thread-scroll-footer]")).toHaveLength(2);
+    expect(staleFooter.isConnected).toBe(true);
   });
 
   it("does not let a hidden retained route win footer discovery", () => {
@@ -478,7 +517,7 @@ describe("composer regressions", () => {
 
     window.__CODEX_SKIN_LITE__.apply(evaPayload());
 
-    expect(hiddenFooter.isConnected).toBe(false);
+    expect(hiddenFooter.isConnected).toBe(true);
     expect(hiddenScroll.isConnected).toBe(true);
     expect(currentScroll.dataset.dsThreadScroll).toBe("true");
     expect(currentScroll.querySelector("[data-thread-scroll-footer]")).not.toBeNull();

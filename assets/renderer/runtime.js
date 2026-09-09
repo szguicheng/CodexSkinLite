@@ -1,13 +1,14 @@
 (() => {
   "use strict";
 
-  const API_VERSION = 15;
+  const API_VERSION = 16;
   const existing = window.__CODEX_SKIN_LITE__;
   if (existing?.apiVersion === API_VERSION) return;
   const MAIN_SELECTOR =
     'main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]';
   const THREAD_SCROLL_SELECTOR =
     ".thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container";
+  const SECONDARY_THREAD_SELECTOR = '[data-app-shell-focus-area="right-panel"], [data-app-shell-focus-area="bottom-panel"], [data-app-shell-tab-panel-controller="right"], [data-app-shell-tab-panel-controller="bottom"]';
   const isHidden = (node) =>
     node.hidden ||
     node.getAttribute("aria-hidden") === "true" ||
@@ -19,7 +20,7 @@
   const findActiveScroll = (main) => {
     if (!main) return null;
     const candidates = [...main.querySelectorAll(THREAD_SCROLL_SELECTOR)];
-    const visible = candidates.filter((node) => !isHidden(node));
+    const visible = candidates.filter((node) => !isHidden(node) && !node.closest(SECONDARY_THREAD_SELECTOR));
     const anchored = visible.filter(
       (node) => node.getAttribute("data-pip-anchor-host") === "codex-main-thread",
     );
@@ -27,19 +28,19 @@
     if (anchored.length > 1 || visible.length > 1) return null;
     return visible[0] || null;
   };
-  const reconcileComposerFooters = (main, scroll) => {
-    if (!main || !scroll) return false;
-    const activeFooters = [...scroll.querySelectorAll("[data-thread-scroll-footer]")];
-    if (!activeFooters.length) return false;
-    const activeFooter = activeFooters[0];
-    let changed = false;
-    for (const footer of main.querySelectorAll("[data-thread-scroll-footer]")) {
-      if (footer !== activeFooter) {
-        footer.remove();
-        changed = true;
-      }
+  const findMainComposer = (main, scroll) => {
+    if (!main) return null;
+    const candidates = [...main.querySelectorAll(
+      '[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome',
+    )].filter((node) => !isHidden(node) && !node.closest(SECONDARY_THREAD_SELECTOR));
+    if (scroll) {
+      const own = candidates.find((node) => node.closest(THREAD_SCROLL_SELECTOR) === scroll);
+      if (own) return own;
+      // Older Codex layouts put the composer beside, rather than inside, its scroll surface.
+      const siblings = candidates.filter((node) => !node.closest(THREAD_SCROLL_SELECTOR) && scroll.parentElement?.contains(node));
+      return siblings.length === 1 ? siblings[0] : null;
     }
-    return changed;
+    return !main.querySelector(THREAD_SCROLL_SELECTOR) && candidates.length === 1 ? candidates[0] : null;
   };
   const legacyDockedNodes = [
     ...document.querySelectorAll('[data-csl-composer-dock="true"]'),
@@ -47,14 +48,11 @@
   existing?.cleanup?.();
 
   for (const node of legacyDockedNodes) {
-    const main = node.closest(MAIN_SELECTOR) || document.querySelector(MAIN_SELECTOR);
-    const hasOtherFooter = [...(main?.querySelectorAll("[data-thread-scroll-footer]") || [])].some(
-      (footer) => footer !== node,
+    const scroll = node.closest(THREAD_SCROLL_SELECTOR);
+    const hasOtherFooter = [...(scroll?.querySelectorAll("[data-thread-scroll-footer]") || [])].some(
+      (footer) => footer !== node && footer.closest(THREAD_SCROLL_SELECTOR) === scroll,
     );
     if (hasOtherFooter) node.remove();
-  }
-  for (const main of document.querySelectorAll(MAIN_SELECTOR)) {
-    reconcileComposerFooters(main, findActiveScroll(main));
   }
 
   const state = {
@@ -173,16 +171,15 @@
     remember(home?.querySelector("[data-testid='home-icon']"), "home-hero");
     remember(home?.querySelector("[data-feature='game-source']"), "project-list");
     const thread = findActiveScroll(main);
+    const threadScope = thread || (main?.querySelector(THREAD_SCROLL_SELECTOR) ? null : main);
     remember(thread?.parentElement, "thread");
-    for (const node of queryAll(
-      main || document,
+    for (const node of (threadScope ? queryAll(
+      threadScope,
       "article, [data-message-author-role], [data-message-id]",
-    )) {
+    ) : [])) {
       remember(node, "message");
     }
-    const composer = main?.querySelector(
-      '[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome',
-    );
+    const composer = findMainComposer(main, thread);
     remember(composer, "composer");
     const toolbar = composer?.querySelector(
       '[data-composer-footer-responsive], [class*="_ComposerLayoutFooter_"], [class*="_footer_"], [role="toolbar"]',
@@ -368,11 +365,8 @@
       scroll?.querySelector("[data-thread-scroll-footer]") ||
       (scrollCandidates.length === 0 ? main?.querySelector("[data-thread-scroll-footer]") : null);
     const routeAmbiguous = scrollCandidates.length > 0 && !scroll;
-    const composerSurface = routeAmbiguous
-      ? null
-      : main?.querySelector(
-      '[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome',
-        );
+    const threadScope = scroll || (routeAmbiguous ? null : main);
+    const composerSurface = routeAmbiguous ? null : findMainComposer(main, scroll);
     const homeComposerWrapper = composerSurface
       ?.closest("[data-codex-composer-root]")
       ?.closest('[class*="max-w-(--thread-content-max-width)"]');
@@ -391,7 +385,7 @@
       footer,
       content: routeAmbiguous
         ? null
-        : main?.querySelector(
+        : threadScope?.querySelector(
             '[data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]',
           ),
       composer,
@@ -647,11 +641,8 @@
   const reconcileLayout = (_reasons) => {
     const startedAt = performance.now();
     const payload = state.payload || {};
-    let layout = findLayout();
+    const layout = findLayout();
     state.metrics.layoutPasses += 1;
-    if (reconcileComposerFooters(layout.main, layout.scroll)) {
-      layout = findLayout();
-    }
     syncComposerPosition(
       layout,
       Boolean((payload.themeEnabled && payload.theme) || payload.conversationCentered),
