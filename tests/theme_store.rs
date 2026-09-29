@@ -107,6 +107,8 @@ fn editor_reopens_saved_gradient_and_other_customization_fields() {
     draft.composer.bottom_inset_px = 17;
     draft.composer.horizontal_inset_px = 23;
     for (top, bottom) in [(false, true), (true, false), (false, false), (true, true)] {
+        draft.background.use_native_sidebar_background = !bottom;
+        draft.background.use_native_page_background = !top;
         draft.background.use_native_top_gradient = top;
         draft.background.use_native_bottom_gradient = bottom;
         env.store

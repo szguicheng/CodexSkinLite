@@ -26,6 +26,14 @@ pub trait UiSink: Send + Sync {
     fn report_error(&self, title: &str, message: &str);
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum BackgroundOption {
+    TopGradient,
+    BottomGradient,
+    PageBackground,
+    SidebarBackground,
+}
+
 #[derive(Debug)]
 pub enum AppCommand {
     OpenCodex,
@@ -39,6 +47,7 @@ pub enum AppCommand {
     SetConversationCentered(bool),
     SetConversationWidth(u16),
     SetCodexPath(PathBuf),
+    SetBackgroundOption(BackgroundOption, bool),
     PreviewThemeCustomization(ThemeCustomization),
     SaveThemeCustomization(ThemeCustomization),
     Shutdown,
@@ -183,10 +192,32 @@ impl Controller {
                 self.settings_store.save(&self.settings)?;
                 self.publish();
             }
+            AppCommand::SetBackgroundOption(option, enabled) => {
+                let id =
+                    self.settings.active_theme_id.as_deref().ok_or_else(|| {
+                        anyhow::anyhow!("select a theme before changing appearance")
+                    })?;
+                let mut customization = self.theme_store.load_customization(id)?;
+                let background = &mut customization.background;
+                match option {
+                    BackgroundOption::TopGradient => background.use_native_top_gradient = enabled,
+                    BackgroundOption::BottomGradient => {
+                        background.use_native_bottom_gradient = enabled
+                    }
+                    BackgroundOption::PageBackground => {
+                        background.use_native_page_background = enabled
+                    }
+                    BackgroundOption::SidebarBackground => {
+                        background.use_native_sidebar_background = enabled
+                    }
+                }
+                self.save_theme_customization(customization).await?;
+            }
             AppCommand::PreviewThemeCustomization(customization) => {
                 self.preview_theme_customization(customization).await?;
             }
             AppCommand::SaveThemeCustomization(customization) => {
+                let customization = self.with_saved_background_options(customization)?;
                 self.save_theme_customization(customization).await?;
             }
             AppCommand::Shutdown => {}
@@ -227,6 +258,24 @@ impl Controller {
         })
     }
 
+    fn with_saved_background_options(
+        &self,
+        mut customization: ThemeCustomization,
+    ) -> anyhow::Result<ThemeCustomization> {
+        let id = self
+            .settings
+            .active_theme_id
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("select a theme before editing customization"))?;
+        let saved = self.theme_store.load_customization(id)?.background;
+        customization.background.use_native_top_gradient = saved.use_native_top_gradient;
+        customization.background.use_native_bottom_gradient = saved.use_native_bottom_gradient;
+        customization.background.use_native_page_background = saved.use_native_page_background;
+        customization.background.use_native_sidebar_background =
+            saved.use_native_sidebar_background;
+        Ok(customization)
+    }
+
     async fn preview_theme_customization(
         &mut self,
         customization: ThemeCustomization,
@@ -237,7 +286,9 @@ impl Controller {
         if self.settings.active_theme_id.is_none() {
             anyhow::bail!("select a theme before previewing customization");
         }
-        let customization = customization.normalized()?;
+        let customization = self
+            .with_saved_background_options(customization)?
+            .normalized()?;
         let mut preview_settings = self.settings.clone();
         preview_settings.theme_enabled = true;
         self.revision += 1;

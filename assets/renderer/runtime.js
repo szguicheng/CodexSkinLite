@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const API_VERSION = 16;
+  const API_VERSION = 20;
   const existing = window.__CODEX_SKIN_LITE__;
   if (existing?.apiVersion === API_VERSION) return;
   const MAIN_SELECTOR =
@@ -9,14 +9,20 @@
   const THREAD_SCROLL_SELECTOR =
     ".thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container";
   const SECONDARY_THREAD_SELECTOR = '[data-app-shell-focus-area="right-panel"], [data-app-shell-focus-area="bottom-panel"], [data-app-shell-tab-panel-controller="right"], [data-app-shell-tab-panel-controller="bottom"]';
-  const isHidden = (node) =>
-    node.hidden ||
-    node.getAttribute("aria-hidden") === "true" ||
-    Boolean(node.closest("[hidden], [aria-hidden=\"true\"]")) ||
-    (typeof getComputedStyle === "function" &&
-      ["none", "hidden"].includes(getComputedStyle(node).display)) ||
-    (typeof getComputedStyle === "function" &&
-      getComputedStyle(node).visibility === "hidden");
+  const isHidden = (node) => {
+    if (node.closest('[hidden], [aria-hidden="true"], [data-app-shell-active-page="false"]')) return true;
+    for (let current = node; current; current = current.parentElement) {
+      if (typeof getComputedStyle !== "function") break;
+      const style = getComputedStyle(current);
+      if (style.display === "none" || style.visibility === "hidden") return true;
+    }
+    return false;
+  };
+  const findActiveMain = () => {
+    const visible = [...document.querySelectorAll(MAIN_SELECTOR)].filter((node) => !isHidden(node));
+    const active = visible.filter((node) => node.closest('[data-app-shell-active-page="true"]'));
+    return active.length === 1 ? active[0] : visible.length === 1 ? visible[0] : null;
+  };
   const findActiveScroll = (main) => {
     if (!main) return null;
     const candidates = [...main.querySelectorAll(THREAD_SCROLL_SELECTOR)];
@@ -97,12 +103,16 @@
     'aside[class*="_RightPanel_"]',
     '[data-app-shell-tabs="true"]',
   ].join(",");
+  const SUMMARY_SELECTOR = "[data-summary-panel-variant]";
+  const MESSAGE_SELECTOR =
+    "[data-content-search-unit-key], article, [data-message-author-role], [data-message-id]";
   const RIGHT_TAB_SELECTOR = '[data-app-shell-tab-strip-controller="right"]';
 
   const LAYOUT_SELECTOR = [
     "main",
     "header",
     SIDEBAR_SELECTOR,
+    SUMMARY_SELECTOR,
     RIGHT_TAB_SELECTOR,
     ".thread-scroll-container",
     "[data-app-shell-main-content-layout]",
@@ -111,6 +121,8 @@
     '[data-pip-obstacle="thread-footer"]',
     "[data-composer-surface-variant]",
     "[data-csl-thread-content]",
+    "[data-thread-user-message-navigation-content]",
+    '[class*="max-w-(--thread-body-max-width)"]',
     "[data-app-shell-right-panel]",
   ].join(",");
 
@@ -145,14 +157,14 @@
       if (node) desired.set(node, part);
     };
     remember(document.documentElement, "root");
-    const main = document.querySelector(MAIN_SELECTOR);
+    const main = findActiveMain();
     remember(main, "main");
     const rightTabs = queryAll(document, RIGHT_TAB_SELECTOR).filter((node) => !isHidden(node));
-    for (const node of shellSidebars(queryAll(document, SIDEBAR_SELECTOR))) {
+    for (const node of shellSidebars(queryAll(document, `${SIDEBAR_SELECTOR},${SUMMARY_SELECTOR}`))) {
       remember(node, "sidebar");
     }
     for (const node of queryAll(
-      main || document,
+      document,
       'header[data-pip-obstacle="app-shell-header"], header[data-app-shell-header-layout], header[data-app-shell-header-edge-scroll], header[class*="_Header_"], header.app-header-tint',
     )) {
       // The transparent native header spans above the right tab row. Theme paint would cover it.
@@ -175,9 +187,12 @@
     remember(thread?.parentElement, "thread");
     for (const node of (threadScope ? queryAll(
       threadScope,
-      "article, [data-message-author-role], [data-message-id]",
+      MESSAGE_SELECTOR,
     ) : [])) {
-      remember(node, "message");
+      if (node.closest(SECONDARY_THREAD_SELECTOR) ||
+          (thread && node.closest(THREAD_SCROLL_SELECTOR) !== thread)) continue;
+      const outerMessage = node.parentElement?.closest(MESSAGE_SELECTOR);
+      if (!outerMessage || !threadScope.contains(outerMessage)) remember(node, "message");
     }
     const composer = findMainComposer(main, thread);
     remember(composer, "composer");
@@ -346,19 +361,36 @@
       [data-csl-header-title-surface="true"] {
         background-color: transparent !important;
       }
+      [data-summary-panel-variant][data-ds-part="sidebar"] header.bg-surface-elevated-secondary,
+      [data-summary-panel-variant][data-ds-part="sidebar"] header.bg-surface-elevated-secondary::before {
+        background-color: transparent !important;
+      }
+      ${background.useNativePageBackground === false ? `
+      [data-app-shell-page-surface="true"] {
+        background-color: transparent !important;
+      }` : ""}
       ${background.useNativeTopGradient === false ? `
       [data-ds-part="main"] [data-app-shell-main-content-top-fade] {
         background-image: none !important;
       }` : ""}
       ${background.useNativeBottomGradient === false ? `
-      [data-ds-thread-scroll="true"] [aria-hidden="true"].sticky.bottom-0 > [aria-hidden="true"].bg-gradient-to-t {
+      [data-ds-thread-scroll="true"] .sticky.bottom-0 > .bg-gradient-to-t {
         background: transparent !important;
       }` : ""}
-      ${theme.compiledCss || ""}`;
+      ${theme.compiledCss || ""}
+      ${background.useNativeSidebarBackground === false ? `
+      @layer dreamskin-community {
+        .app-shell-left-panel[data-ds-part="sidebar"],
+        .app-shell-left-panel[data-ds-part="sidebar"] .sidebar-navigation,
+        .app-shell-left-panel[data-ds-part="sidebar"]::after {
+          background-color: transparent !important;
+          background-image: none !important;
+        }
+      }` : ""}`;
   };
 
   const findLayout = () => {
-    const main = document.querySelector(MAIN_SELECTOR);
+    const main = findActiveMain();
     const scrollCandidates = main ? [...main.querySelectorAll(THREAD_SCROLL_SELECTOR)] : [];
     const scroll = findActiveScroll(main);
     const footer =
@@ -369,7 +401,7 @@
     const composerSurface = routeAmbiguous ? null : findMainComposer(main, scroll);
     const homeComposerWrapper = composerSurface
       ?.closest("[data-codex-composer-root]")
-      ?.closest('[class*="max-w-(--thread-content-max-width)"]');
+      ?.closest('[class*="max-w-(--thread-body-max-width)"], [class*="max-w-(--thread-content-max-width)"]');
     const composer =
       footer?.querySelector('[data-pip-obstacle="thread-footer"]') ||
       homeComposerWrapper ||
@@ -377,15 +409,17 @@
       composerSurface;
     return {
       root:
-        main?.closest("[data-app-shell-root], [data-app-shell-unified-tab-strip]") ||
-        main?.parentElement ||
+        main?.closest("[data-app-shell-frame]") ||
+        document.body ||
         document.documentElement,
       main,
       scroll,
       footer,
       content: routeAmbiguous
         ? null
-        : threadScope?.querySelector(
+        : threadScope?.querySelector("[data-thread-user-message-navigation-content]") ||
+          threadScope?.querySelector('[class*="max-w-(--thread-body-max-width)"]') ||
+          threadScope?.querySelector(
             '[data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]',
           ),
       composer,
@@ -398,7 +432,7 @@
   const mutationAffectsLayout = (record) => {
     if (record.type === "attributes") {
       if (record.attributeName === "style") {
-        return matchesOrContains(record.target, `${SIDEBAR_SELECTOR},${RIGHT_TAB_SELECTOR}`);
+        return matchesOrContains(record.target, `${MAIN_SELECTOR},${SIDEBAR_SELECTOR},${RIGHT_TAB_SELECTOR}`);
       }
       return matchesOrContains(record.target, LAYOUT_SELECTOR);
     }
@@ -406,7 +440,7 @@
     return nodes.some(
       (node) =>
         node.nodeType === Node.ELEMENT_NODE &&
-        (node.matches?.(LAYOUT_SELECTOR) || node.querySelector?.(LAYOUT_SELECTOR)),
+        matchesOrContains(node, `${LAYOUT_SELECTOR},${MESSAGE_SELECTOR}`),
     );
   };
 
@@ -506,6 +540,7 @@
           "data-state",
           "aria-hidden",
           "data-app-shell-main-content-layout",
+          "data-app-shell-active-page",
         ],
       });
       state.observedRoot = layout.root;

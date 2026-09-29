@@ -35,11 +35,11 @@ describe("bootstrap", () => {
   it("replaces the previous renderer API version", () => {
     const window = installRuntime({
       preload(currentWindow) {
-        currentWindow.__CODEX_SKIN_LITE__ = { apiVersion: 11, cleanup() {} };
+        currentWindow.__CODEX_SKIN_LITE__ = { apiVersion: 19, cleanup() {} };
       },
     });
 
-    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(16);
+    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(20);
   });
 });
 
@@ -143,6 +143,55 @@ describe("centered conversation", () => {
   });
 });
 
+describe("cached application pages", () => {
+  it("styles the visible main and follows ancestor visibility switches", async () => {
+    let oldPage, activePage, oldSlot, activeSlot;
+    const window = installRuntime({
+      fixture: "modernThread",
+      preload(currentWindow) {
+        oldPage = currentWindow.document.querySelector("[data-app-shell-root]");
+        oldPage.dataset.appShellPageSurface = "true";
+        activePage = oldPage.cloneNode(true);
+        oldPage.style.setProperty("display", "none", "important");
+        const frame = currentWindow.document.createElement("div");
+        frame.dataset.appShellFrame = "true";
+        oldSlot = currentWindow.document.createElement("div");
+        oldSlot.dataset.appShellActivePage = "false";
+        activeSlot = currentWindow.document.createElement("div");
+        activeSlot.dataset.appShellActivePage = "true";
+        oldPage.replaceWith(frame);
+        frame.append(oldSlot, activeSlot);
+        oldSlot.append(oldPage);
+        activeSlot.append(activePage);
+      },
+    });
+    const oldMain = oldPage.querySelector("main");
+    const activeMain = activePage.querySelector("main");
+    const oldContent = oldPage.querySelector("[data-csl-thread-content]");
+    const activeContent = activePage.querySelector("[data-csl-thread-content]");
+    const payload = evaPayload();
+    payload.conversationCentered = true;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(activeMain.dataset.dsPart).toBe("main");
+    expect(oldMain.hasAttribute("data-ds-part")).toBe(false);
+    expect(activeContent.style.maxWidth).toBe("900px");
+    expect(oldContent.style.maxWidth).toBe("");
+
+    oldSlot.dataset.appShellActivePage = "true";
+    activeSlot.dataset.appShellActivePage = "false";
+    activePage.style.setProperty("display", "none", "important");
+    oldPage.style.removeProperty("display");
+    await nextFrame(window);
+    expect(oldMain.dataset.dsPart).toBe("main");
+    expect(activeMain.hasAttribute("data-ds-part")).toBe(false);
+    expect(oldContent.style.maxWidth).toBe("900px");
+    expect(activeContent.style.maxWidth).toBe("");
+    const before = window.__CODEX_SKIN_LITE__.status().metrics.layoutPasses;
+    await nextFrame(window);
+    expect(window.__CODEX_SKIN_LITE__.status().metrics.layoutPasses).toBe(before);
+  });
+});
+
 describe("new conversation composer", () => {
   it("centers the home composer wrapper without styling the inner surface", async () => {
     const window = installRuntime({ fixture: "modernHomeComposer" });
@@ -163,6 +212,68 @@ describe("new conversation composer", () => {
 });
 
 describe("Skin API", () => {
+  it("removes only the left chat sidebar background and restores it", () => {
+    const window = installRuntime({ fixture: "modernThread" });
+    const left = window.document.querySelector(".app-shell-left-panel");
+    left.style.backgroundColor = "rgb(250, 247, 240)";
+    const navigation = window.document.createElement("div");
+    navigation.className = "sidebar-navigation";
+    navigation.style.backgroundColor = "rgba(255, 255, 255, 0.65)";
+    left.append(navigation);
+    const summary = window.document.createElement("div");
+    summary.dataset.summaryPanelVariant = "summary";
+    summary.style.backgroundColor = "rgb(245, 240, 235)";
+    window.document.querySelector("main").append(summary);
+    const payload = evaPayload();
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    const original = window.getComputedStyle(left).backgroundColor;
+    const summaryColor = window.getComputedStyle(summary).backgroundColor;
+    payload.revision++;
+    payload.theme.customization = {background: {useNativeSidebarBackground: false}};
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    // happy-dom does not apply cascade layers; verify emission here and paint with live CDP.
+    const css = () => window.document.querySelector("#codex-skin-lite-theme").textContent;
+    expect(css()).toContain('.app-shell-left-panel[data-ds-part="sidebar"]::after');
+    expect(css()).toContain('.app-shell-left-panel[data-ds-part="sidebar"] .sidebar-navigation');
+    expect(css()).toMatch(/@layer dreamskin-community\s*\{\s*\.app-shell-left-panel/);
+    expect(window.document.querySelectorAll('.app-shell-left-panel[data-ds-part="sidebar"]')).toHaveLength(1);
+    expect(window.getComputedStyle(summary).backgroundColor).toBe(summaryColor);
+    payload.revision++;
+    payload.theme.customization.background.useNativeSidebarBackground = true;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(css()).not.toContain('.app-shell-left-panel[data-ds-part="sidebar"]::after');
+    expect(window.getComputedStyle(left).backgroundColor).toBe(original);
+    payload.revision++;
+    payload.theme.customization.background.useNativeSidebarBackground = false;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(window.getComputedStyle(left).backgroundColor).toBe("rgb(250, 247, 240)");
+  });
+
+  it("retains page backgrounds by default and can remove and restore them", () => {
+    const window = installRuntime({ fixture: "modernThread" });
+    const surface = window.document.querySelector("[data-app-shell-root]");
+    surface.dataset.appShellPageSurface = "true";
+    surface.style.backgroundColor = "rgba(240, 240, 240, 0.85)";
+    const original = window.getComputedStyle(surface).backgroundColor;
+    const payload = evaPayload();
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(surface).backgroundColor).toBe(original);
+    payload.revision++;
+    payload.theme.customization = { background: { useNativePageBackground: false } };
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(surface).backgroundColor).toBe("transparent");
+    payload.revision++;
+    payload.theme.customization.background.useNativePageBackground = true;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(surface).backgroundColor).toBe(original);
+    payload.revision++;
+    payload.theme.customization.background.useNativePageBackground = false;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(window.getComputedStyle(surface).backgroundColor).toBe(original);
+  });
+
   it.each(['visible', 'full-bleed'])("toggles native top fade %s independently and restores it on cleanup", (mode) => {
     const window = installRuntime({fixture:'modernThread'});
     const fade = window.document.createElement('div');
@@ -669,4 +780,180 @@ describe("composer regressions", () => {
       expect(element.style.marginRight).toBe("300px");
     }
   });
+});
+
+// Minimal structures captured from Codex 26.924.22138 (11645).
+describe("September 2026 Codex UI", () => {
+  it.each([true, false])("centers the transcript body with navigation marker %s", (navigationMarker) => {
+    let content;
+    const window = installRuntime({
+      fixture: "modernScrollingComposerWithModernRightPanel",
+      preload(w) {
+        content = w.document.querySelector("[data-csl-thread-content]");
+        content.removeAttribute("data-csl-thread-content");
+        content.className = "mx-auto w-full max-w-(--thread-body-max-width) px-toolbar";
+        if (navigationMarker) content.dataset.threadUserMessageNavigationContent = "true";
+      },
+    });
+    window.__CODEX_SKIN_LITE__.apply(layoutPayload(true, 777));
+    expect(content.style.maxWidth).toBe("777px");
+    expect(content.style.marginRight).toBe("285px");
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(content.style.maxWidth).toBe("");
+    expect(content.style.paddingTop).toBe("2px");
+  });
+
+  it("marks new search-unit messages once, including messages added after apply", async () => {
+    const window = installRuntime({
+      fixture: "modernThread",
+      preload(w) {
+        w.document.querySelector("[data-csl-thread-content]").innerHTML =
+          '<div data-content-search-unit-key="turn:message"><article data-message-id="nested"></article></div>';
+      },
+    });
+    window.__CODEX_SKIN_LITE__.apply(evaPayload());
+    const content = window.document.querySelector("[data-csl-thread-content]");
+    expect(content.firstElementChild.dataset.dsPart).toBe("message");
+    expect(content.querySelector("article").hasAttribute("data-ds-part")).toBe(false);
+    const message = window.document.createElement("div");
+    message.dataset.contentSearchUnitKey = "turn:new-message";
+    content.append(message);
+    await nextFrame(window);
+    expect(message.dataset.dsPart).toBe("message");
+    const before = window.__CODEX_SKIN_LITE__.status().metrics.fullScans;
+    message.append(window.document.createTextNode("streaming text"));
+    await nextFrame(window);
+    expect(window.__CODEX_SKIN_LITE__.status().metrics.fullScans).toBe(before);
+  });
+
+  it("disables the current bottom gradient without aria-hidden markers", () => {
+    const window = installRuntime({ fixture: "modernScrollingComposer" });
+    const scroll = window.document.querySelector(".thread-scroll-container");
+    const holder = window.document.createElement("div");
+    holder.className = "sticky bottom-0";
+    holder.innerHTML = '<div class="bg-gradient-to-t from-surface via-surface" style="background: rgb(255, 255, 255)"></div>';
+    scroll.prepend(holder);
+    const fade = holder.firstElementChild;
+    const original = window.getComputedStyle(fade).backgroundColor;
+    const payload = evaPayload();
+    payload.theme.customization = { background: { useNativeBottomGradient: false } };
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(fade).backgroundColor).toBe("transparent");
+    expect(scroll.querySelector("[data-thread-scroll-footer]").isConnected).toBe(true);
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(window.getComputedStyle(fade).backgroundColor).toBe(original);
+  });
+
+  it("removes native summary header stripes without changing other headers", () => {
+    const window = installRuntime({ fixture: "modernThread" });
+    const summary = window.document.createElement("div");
+    summary.dataset.summaryPanelVariant = "summary";
+    summary.innerHTML = '<section><header class="sticky bg-surface-elevated-secondary" style="background-color: rgb(255, 255, 255)">Sources</header></section>';
+    window.document.querySelector("main").append(summary);
+    const header = summary.querySelector("header");
+    const ordinaryHeader = window.document.createElement("header");
+    ordinaryHeader.className = "bg-surface-elevated-secondary";
+    ordinaryHeader.style.backgroundColor = "rgb(255, 255, 255)";
+    window.document.body.append(ordinaryHeader);
+    window.__CODEX_SKIN_LITE__.apply(evaPayload());
+    expect(window.getComputedStyle(header).backgroundColor).toBe("transparent");
+    expect(window.getComputedStyle(ordinaryHeader).backgroundColor).toBe("rgb(255, 255, 255)");
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(window.getComputedStyle(header).backgroundColor).toBe("rgb(255, 255, 255)");
+  });
+
+  it("themes summary panels without subtracting their width from the transcript", async () => {
+    const window = installRuntime({ fixture: "modernScrollingComposerWithRightPanel" });
+    window.document.querySelector("[data-app-shell-right-panel]").remove();
+    const payload = evaPayload();
+    payload.conversationCentered = true;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    const content = window.document.querySelector("[data-csl-thread-content]");
+    const before = content.getAttribute("style");
+    const summary = window.document.createElement("div");
+    summary.dataset.summaryPanelVariant = "summary";
+    summary.getBoundingClientRect = () => ({left: 900, right: 1200, top: 0, bottom: 800, width: 300, height: 800});
+    window.document.querySelector("main").append(summary);
+    await nextFrame(window);
+    expect(summary.dataset.dsPart).toBe("sidebar");
+    expect(content.getAttribute("style")).toBe(before);
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(summary.hasAttribute("data-ds-part")).toBe(false);
+  });
+});
+
+
+describe("current layout replacements", () => {
+  it("centers a home composer using the current body width class", () => {
+    let wrapper;
+    const window = installRuntime({
+      fixture: "modernHomeComposer",
+      preload(w) {
+        wrapper = w.document.querySelector("[data-codex-composer-root]").parentElement;
+        wrapper.className = "mx-auto w-full max-w-(--thread-body-max-width)";
+      },
+    });
+    window.__CODEX_SKIN_LITE__.apply(layoutPayload(true, 777));
+    expect(wrapper.style.maxWidth).toBe("777px");
+    expect(wrapper.querySelector("[data-composer-surface-variant]").style.maxWidth).toBe("");
+  });
+
+  it("centers an empty transcript replacement before messages arrive", async () => {
+    const window = installRuntime({
+      fixture: "modernThread",
+      preload(w) {
+        const content = w.document.querySelector("[data-csl-thread-content]");
+        content.removeAttribute("data-csl-thread-content");
+        content.dataset.threadUserMessageNavigationContent = "true";
+        content.className = "max-w-(--thread-body-max-width)";
+        content.replaceChildren();
+      },
+    });
+    window.__CODEX_SKIN_LITE__.apply(layoutPayload(true, 777));
+    await nextFrame(window);
+    const content = window.document.querySelector("[data-thread-user-message-navigation-content]");
+    const replacement = window.document.createElement("div");
+    replacement.dataset.threadUserMessageNavigationContent = "true";
+    replacement.className = "max-w-(--thread-body-max-width)";
+    content.replaceWith(replacement);
+    await nextFrame(window);
+    expect(replacement.style.maxWidth).toBe("777px");
+  });
+
+  it("does not theme messages in a secondary thread nested inside the main scroll", () => {
+    let secondary;
+    const window = installRuntime({
+      fixture: "modernThread",
+      preload(w) {
+        secondary = w.document.createElement("aside");
+        secondary.dataset.appShellFocusArea = "right-panel";
+        secondary.innerHTML = '<div class="thread-scroll-container" data-pip-anchor-host="side-chat"><div data-content-search-unit-key="side:message"><article></article></div></div>';
+        w.document.querySelector(".thread-scroll-container").append(secondary);
+      },
+    });
+    window.__CODEX_SKIN_LITE__.apply(evaPayload());
+    expect(secondary.querySelector('[data-ds-part="message"]')).toBeNull();
+    expect(window.document.querySelector("[data-message-id=one]").dataset.dsPart).toBe("message");
+  });
+});
+
+
+it("themes a titlebar outside main and protects overlapping right tabs", async () => {
+  const window = installRuntime({ fixture: "modernThread" });
+  const main = window.document.querySelector("main");
+  const header = window.document.querySelector("header");
+  main.before(header);
+  header.dataset.appShellTitlebar = "true";
+  header.getBoundingClientRect = () => ({left:0,right:1200,top:0,bottom:46});
+  window.__CODEX_SKIN_LITE__.apply(evaPayload());
+  expect(header.dataset.dsPart).toBe("header");
+  const tabs = window.document.createElement("div");
+  tabs.dataset.appShellTabStripController = "right";
+  tabs.getBoundingClientRect = () => ({left:800,right:1200,top:0,bottom:46});
+  header.append(tabs);
+  await nextFrame(window);
+  expect(header.hasAttribute("data-ds-part")).toBe(false);
+  tabs.remove();
+  await nextFrame(window);
+  expect(header.dataset.dsPart).toBe("header");
 });

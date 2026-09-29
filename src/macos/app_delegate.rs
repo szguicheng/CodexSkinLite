@@ -11,7 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObjectProtocol, NSString, NSURL};
 
-use crate::controller::{AppCommand, ControllerHandle};
+use crate::controller::{AppCommand, BackgroundOption, ControllerHandle};
 
 use super::{AppKitState, customization_window, menu, settings_window};
 
@@ -231,6 +231,34 @@ define_class!(
                 .ivars()
                 .controller
                 .send(AppCommand::SetThemeEnabled(enabled));
+        }
+
+        #[unsafe(method(toggleNativeTopGradient:))]
+        fn toggle_native_top_gradient(&self, sender: &NSButton) {
+            let _ = self.ivars().controller.send(AppCommand::SetBackgroundOption(
+                BackgroundOption::TopGradient, sender.state() == NSControlStateValueOn,
+            ));
+        }
+
+        #[unsafe(method(toggleNativeBottomGradient:))]
+        fn toggle_native_bottom_gradient(&self, sender: &NSButton) {
+            let _ = self.ivars().controller.send(AppCommand::SetBackgroundOption(
+                BackgroundOption::BottomGradient, sender.state() == NSControlStateValueOn,
+            ));
+        }
+
+        #[unsafe(method(toggleNativePageBackground:))]
+        fn toggle_native_page_background(&self, sender: &NSButton) {
+            let _ = self.ivars().controller.send(AppCommand::SetBackgroundOption(
+                BackgroundOption::PageBackground, sender.state() == NSControlStateValueOn,
+            ));
+        }
+
+        #[unsafe(method(toggleNativeSidebarBackground:))]
+        fn toggle_native_sidebar_background(&self, sender: &NSButton) {
+            let _ = self.ivars().controller.send(AppCommand::SetBackgroundOption(
+                BackgroundOption::SidebarBackground, sender.state() == NSControlStateValueOn,
+            ));
         }
 
         #[unsafe(method(selectTheme:))]

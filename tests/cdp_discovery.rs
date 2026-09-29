@@ -44,6 +44,33 @@ fn selects_current_app_scheme_main_target_over_avatar_overlay() {
     assert_eq!(pick_primary_target(&targets).unwrap().id, "main");
 }
 
+#[test]
+fn selects_native_main_with_chat_title_before_legacy_window() {
+    for title in ["训练高分 2048 策略", "Discuss Quick Chat"] {
+        let targets = vec![
+            target("Codex", "file:///index.html", "page", 1),
+            target(title, "app://-/index.html", "page", 2),
+        ];
+        assert_eq!(pick_primary_target(&targets).unwrap().id, "2");
+    }
+}
+
+#[test]
+fn rejects_non_main_native_urls_even_with_codex_title() {
+    for url in [
+        "app://-/index.html.evil",
+        "app://-/index.html?initialRoute=%2Favatar-overlay",
+        "app://-/index.html?initialRoute=/avatar-overlay",
+        "app://-/index.html?initialRoute=/quick-chat",
+        "app://evil/index.html",
+    ] {
+        assert!(
+            pick_primary_target(&[target("Codex", url, "page", 1)]).is_err(),
+            "{url}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn lists_targets_from_a_loopback_endpoint() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

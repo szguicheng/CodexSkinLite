@@ -41,6 +41,38 @@ fn bottom_gradient_preference_round_trips_and_old_themes_keep_native_gradient() 
 }
 
 #[test]
+fn page_background_preference_defaults_on_and_round_trips() {
+    let old: ThemeCustomization = serde_json::from_str(r#"{"background":{"opacity":72}}"#).unwrap();
+    assert_eq!(
+        serde_json::to_value(&old).unwrap()["background"]["useNativePageBackground"],
+        true
+    );
+    let custom: ThemeCustomization =
+        serde_json::from_str(r#"{"background":{"useNativePageBackground":false}}"#).unwrap();
+    assert!(!custom.is_default());
+    assert_eq!(
+        serde_json::to_value(&custom).unwrap()["background"]["useNativePageBackground"],
+        false
+    );
+}
+
+#[test]
+fn sidebar_background_preference_defaults_on_and_round_trips() {
+    let old: ThemeCustomization = serde_json::from_str(r#"{"background":{"opacity":72}}"#).unwrap();
+    assert_eq!(
+        serde_json::to_value(&old).unwrap()["background"]["useNativeSidebarBackground"],
+        true
+    );
+    let custom: ThemeCustomization =
+        serde_json::from_str(r#"{"background":{"useNativeSidebarBackground":false}}"#).unwrap();
+    assert!(!custom.is_default());
+    assert_eq!(
+        serde_json::to_value(&custom).unwrap()["background"]["useNativeSidebarBackground"],
+        false
+    );
+}
+
+#[test]
 fn background_image_options_round_trip_through_the_customization_model() {
     let value = ThemeCustomization {
         background: BackgroundCustomization {

@@ -102,6 +102,8 @@ pub struct BackgroundCustomization {
     pub opacity: u8,
     pub use_native_bottom_gradient: bool,
     pub use_native_top_gradient: bool,
+    pub use_native_page_background: bool,
+    pub use_native_sidebar_background: bool,
     pub image: Option<BackgroundImageCustomization>,
 }
 
@@ -116,6 +118,8 @@ impl Default for BackgroundCustomization {
             opacity: 100,
             use_native_bottom_gradient: true,
             use_native_top_gradient: true,
+            use_native_page_background: true,
+            use_native_sidebar_background: true,
             image: None,
         }
     }
@@ -197,6 +201,10 @@ impl ThemeCustomization {
 
 impl ThemeCustomization {
     pub(crate) fn with_saved_overrides(mut self, overrides: &Self) -> Self {
+        self.background.use_native_sidebar_background =
+            overrides.background.use_native_sidebar_background;
+        self.background.use_native_page_background =
+            overrides.background.use_native_page_background;
         self.background.use_native_top_gradient = overrides.background.use_native_top_gradient;
         self.background.use_native_bottom_gradient =
             overrides.background.use_native_bottom_gradient;

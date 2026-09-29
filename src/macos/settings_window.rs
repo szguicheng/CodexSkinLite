@@ -28,7 +28,7 @@ pub(super) fn show(
         window.close();
     }
     let snapshot = state.snapshot();
-    let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 620.0));
+    let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 720.0));
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
             NSWindow::alloc(mtm),
@@ -40,40 +40,40 @@ pub(super) fn show(
     };
     window.setTitle(&NSString::from_str("CodexSkinLite 设置"));
     unsafe { window.setReleasedWhenClosed(false) };
-    window.setMinSize(NSSize::new(600.0, 560.0));
+    window.setMinSize(NSSize::new(640.0, 720.0));
     window.center();
     let content = NSView::initWithFrame(NSView::alloc(mtm), rect);
     window.setContentView(Some(&content));
 
-    add_card(&content, 16.0, 476.0, 608.0, 124.0, mtm);
-    add_card(&content, 16.0, 322.0, 608.0, 140.0, mtm);
+    add_card(&content, 16.0, 576.0, 608.0, 124.0, mtm);
+    add_card(&content, 16.0, 322.0, 608.0, 240.0, mtm);
     add_card(&content, 16.0, 214.0, 608.0, 92.0, mtm);
     add_card(&content, 16.0, 16.0, 608.0, 182.0, mtm);
 
-    let title = add_label(&content, "CodexSkinLite", 36.0, 548.0, 360.0, 30.0, mtm);
+    let title = add_label(&content, "CodexSkinLite", 36.0, 648.0, 360.0, 30.0, mtm);
     title.setFont(Some(&NSFont::boldSystemFontOfSize(20.0)));
     add_label(
         &content,
         "给你的 Codex 换一件轻盈、可爱的外套",
         36.0,
-        518.0,
+        618.0,
         390.0,
         22.0,
         mtm,
     );
-    let cat = add_label(&content, "ฅ^•ﻌ•^ฅ", 510.0, 520.0, 100.0, 36.0, mtm);
+    let cat = add_label(&content, "ฅ^•ﻌ•^ฅ", 510.0, 620.0, 100.0, 36.0, mtm);
     cat.setFont(Some(&NSFont::systemFontOfSize(24.0)));
     add_label(
         &content,
         "主题 · 宽度 · 连接",
         36.0,
-        492.0,
+        592.0,
         300.0,
         20.0,
         mtm,
     );
 
-    let appearance = add_label(&content, "外观", 36.0, 430.0, 500.0, 24.0, mtm);
+    let appearance = add_label(&content, "外观", 36.0, 530.0, 500.0, 24.0, mtm);
     appearance.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
     let theme_enabled = unsafe {
         NSButton::checkboxWithTitle_target_action(
@@ -83,7 +83,7 @@ pub(super) fn show(
             mtm,
         )
     };
-    theme_enabled.setFrameOrigin(NSPoint::new(36.0, 388.0));
+    theme_enabled.setFrameOrigin(NSPoint::new(36.0, 488.0));
     if snapshot
         .as_ref()
         .is_some_and(|value| value.settings.theme_enabled)
@@ -94,7 +94,7 @@ pub(super) fn show(
 
     let popup = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
-        NSRect::new(NSPoint::new(160.0, 381.0), NSSize::new(180.0, 30.0)),
+        NSRect::new(NSPoint::new(160.0, 481.0), NSSize::new(180.0, 30.0)),
         false,
     );
     popup.addItemWithTitle(&NSString::from_str("无"));
@@ -122,7 +122,7 @@ pub(super) fn show(
         &content,
         "导入 ZIP…",
         360.0,
-        381.0,
+        481.0,
         100.0,
         target,
         sel!(importTheme:),
@@ -132,7 +132,7 @@ pub(super) fn show(
         &content,
         "远程主题画廊",
         468.0,
-        381.0,
+        481.0,
         135.0,
         target,
         sel!(openThemeGallery:),
@@ -143,13 +143,65 @@ pub(super) fn show(
         &content,
         "自定义主题…",
         360.0,
-        338.0,
+        438.0,
         150.0,
         target,
         sel!(customizeTheme:),
         mtm,
     );
     customize_theme.setEnabled(true);
+    let background_options = [
+        (
+            "使用 Codex 默认顶部渐变",
+            sel!(toggleNativeTopGradient:),
+            36.0,
+            402.0,
+        ),
+        (
+            "使用 Codex 默认底部渐变",
+            sel!(toggleNativeBottomGradient:),
+            330.0,
+            402.0,
+        ),
+        (
+            "使用 Codex 默认浅灰底",
+            sel!(toggleNativePageBackground:),
+            36.0,
+            370.0,
+        ),
+        (
+            "保留左侧聊天栏底色",
+            sel!(toggleNativeSidebarBackground:),
+            330.0,
+            370.0,
+        ),
+    ]
+    .map(|(title, action, x, y)| {
+        let button = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(title),
+                Some(target),
+                Some(action),
+                mtm,
+            )
+        };
+        button.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(270.0, 24.0)));
+        button.setEnabled(false);
+        button.setToolTip(Some(&NSString::from_str(
+            "取消勾选则显示主题背景；更改后立即保存到当前主题。",
+        )));
+        content.addSubview(&button);
+        button
+    });
+    add_label(
+        &content,
+        "背景选项更改后自动保存并生效",
+        36.0,
+        337.0,
+        500.0,
+        22.0,
+        mtm,
+    );
     if snapshot.as_ref().is_some_and(|value| {
         matches!(
             value.connection,
@@ -278,11 +330,15 @@ pub(super) fn show(
             theme_enabled,
             theme_popup: popup,
             customize_theme,
+            background_options,
             centered,
             width,
         },
         mtm,
     ));
+    if let Some(snapshot) = snapshot.as_ref() {
+        ui.get(mtm).refresh(snapshot);
+    }
     state.set_refresher(Arc::new(move |snapshot| {
         let ui = ui.clone();
         ui.get_on_main(move |handles| handles.refresh(&snapshot));
@@ -298,6 +354,7 @@ struct SettingsUi {
     theme_enabled: Retained<NSButton>,
     theme_popup: Retained<NSPopUpButton>,
     customize_theme: Retained<NSButton>,
+    background_options: [Retained<NSButton>; 4],
     centered: Retained<NSButton>,
     width: Retained<NSTextField>,
 }
@@ -322,6 +379,20 @@ impl SettingsUi {
         self.width.setStringValue(&NSString::from_str(
             &snapshot.settings.conversation_max_width.to_string(),
         ));
+        let background = &snapshot.active_theme_customization.background;
+        for (button, checked) in self.background_options.iter().zip([
+            background.use_native_top_gradient,
+            background.use_native_bottom_gradient,
+            background.use_native_page_background,
+            background.use_native_sidebar_background,
+        ]) {
+            button.setEnabled(snapshot.settings.active_theme_id.is_some());
+            button.setState(if checked {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+        }
         self.theme_popup.removeAllItems();
         self.customize_theme.setEnabled(true);
         self.theme_popup.addItemWithTitle(&NSString::from_str("无"));

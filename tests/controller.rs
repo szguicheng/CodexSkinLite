@@ -2,12 +2,151 @@ mod fixtures;
 
 use std::sync::{Arc, Mutex};
 
-use codex_skin_lite::controller::{AppCommand, Controller, RendererRuntime, RuntimeFuture, UiSink};
+use codex_skin_lite::controller::{
+    AppCommand, BackgroundOption, Controller, RendererRuntime, RuntimeFuture, UiSink,
+};
 use codex_skin_lite::model::{AppSettings, AppSnapshot, ConnectionState};
 use codex_skin_lite::paths::AppPaths;
 use codex_skin_lite::renderer::RendererPayload;
 use codex_skin_lite::settings::SettingsStore;
 use codex_skin_lite::theme::{SurfacePart, ThemeStore};
+
+#[tokio::test]
+async fn appearance_toggles_save_offline_and_apply_online_without_saving_editor_drafts() {
+    let mut env = controller_environment(false);
+    env.controller
+        .handle(AppCommand::SetBackgroundOption(
+            BackgroundOption::TopGradient,
+            false,
+        ))
+        .await
+        .unwrap();
+    assert!(env.applied_payloads.lock().unwrap().is_empty());
+    env.controller.handle(AppCommand::Reconnect).await.unwrap();
+    let mut draft = env.themes.load_customization("eva-warm-cream").unwrap();
+    draft.background.position_x = Some(13);
+    env.controller
+        .handle(AppCommand::PreviewThemeCustomization(draft.clone()))
+        .await
+        .unwrap();
+    env.controller
+        .handle(AppCommand::SetBackgroundOption(
+            BackgroundOption::SidebarBackground,
+            false,
+        ))
+        .await
+        .unwrap();
+    let saved = env.themes.load_customization("eva-warm-cream").unwrap();
+    assert_eq!(saved.background.position_x, None);
+    assert!(!saved.background.use_native_sidebar_background);
+    assert_eq!(
+        env.applied_payloads
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .theme
+            .as_ref()
+            .unwrap()
+            .customization,
+        saved
+    );
+    env.controller
+        .handle(AppCommand::PreviewThemeCustomization(draft.clone()))
+        .await
+        .unwrap();
+    assert!(
+        !env.applied_payloads
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .theme
+            .as_ref()
+            .unwrap()
+            .customization
+            .background
+            .use_native_sidebar_background
+    );
+    env.controller
+        .handle(AppCommand::SaveThemeCustomization(draft))
+        .await
+        .unwrap();
+    let saved = env.themes.load_customization("eva-warm-cream").unwrap();
+    assert!(!saved.background.use_native_top_gradient);
+    assert!(!saved.background.use_native_sidebar_background);
+    assert_eq!(saved.background.position_x, Some(13));
+    env.controller.handle(AppCommand::Disconnect).await.unwrap();
+    let count = env.applied_payloads.lock().unwrap().len();
+    env.controller
+        .handle(AppCommand::SetBackgroundOption(
+            BackgroundOption::PageBackground,
+            false,
+        ))
+        .await
+        .unwrap();
+    env.controller
+        .handle(AppCommand::SetBackgroundOption(
+            BackgroundOption::BottomGradient,
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(env.applied_payloads.lock().unwrap().len(), count);
+    assert_eq!(
+        env.sink
+            .snapshots
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .connection,
+        ConnectionState::Suspended
+    );
+    let saved = env.themes.load_customization("eva-warm-cream").unwrap();
+    assert!(!saved.background.use_native_page_background);
+    assert!(!saved.background.use_native_bottom_gradient);
+    assert_eq!(
+        env.themes.load_customization("blue-eyes").unwrap(),
+        Default::default()
+    );
+}
+
+#[tokio::test]
+async fn failed_appearance_apply_preserves_saved_value() {
+    let mut env = controller_environment(false);
+    env.controller.handle(AppCommand::Reconnect).await.unwrap();
+    *env.fail_apply.lock().unwrap() = true;
+    assert!(
+        env.controller
+            .handle(AppCommand::SetBackgroundOption(
+                BackgroundOption::SidebarBackground,
+                false
+            ))
+            .await
+            .is_err()
+    );
+    assert!(
+        env.themes
+            .load_customization("eva-warm-cream")
+            .unwrap()
+            .background
+            .use_native_sidebar_background
+    );
+    assert!(
+        env.applied_payloads
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .theme
+            .as_ref()
+            .unwrap()
+            .customization
+            .background
+            .use_native_sidebar_background
+    );
+}
 
 #[tokio::test]
 async fn disconnect_preserves_preferences_and_only_reconnect_reapplies_them() {
@@ -245,7 +384,7 @@ async fn first_import_selects_theme_without_enabling_it() {
     let settings = SettingsStore::new(paths.clone());
     let themes = ThemeStore::new(paths);
     let runtime = Arc::new(FakeRuntime {
-        fail_apply: Mutex::new(false),
+        fail_apply: Arc::new(Mutex::new(false)),
         applied_payloads: Arc::new(Mutex::new(Vec::new())),
         renderer_revision: Arc::new(Mutex::new(0)),
     });
@@ -288,7 +427,7 @@ fn startup_selects_the_only_imported_theme_when_settings_are_empty() {
         .import_zip_bytes(&fixtures::valid_theme_zip())
         .unwrap();
     let runtime = Arc::new(FakeRuntime {
-        fail_apply: Mutex::new(false),
+        fail_apply: Arc::new(Mutex::new(false)),
         applied_payloads: Arc::new(Mutex::new(Vec::new())),
         renderer_revision: Arc::new(Mutex::new(0)),
     });
@@ -303,6 +442,7 @@ fn startup_selects_the_only_imported_theme_when_settings_are_empty() {
 
 struct ControllerEnvironment {
     _dir: tempfile::TempDir,
+    fail_apply: Arc<Mutex<bool>>,
     settings: SettingsStore,
     themes: ThemeStore,
     controller: Controller,
@@ -336,8 +476,9 @@ fn controller_environment(fail_apply: bool) -> ControllerEnvironment {
         .unwrap();
     let applied_payloads = Arc::new(Mutex::new(Vec::new()));
     let renderer_revision = Arc::new(Mutex::new(0));
+    let fail_apply = Arc::new(Mutex::new(fail_apply));
     let runtime = Arc::new(FakeRuntime {
-        fail_apply: Mutex::new(fail_apply),
+        fail_apply: fail_apply.clone(),
         applied_payloads: applied_payloads.clone(),
         renderer_revision: renderer_revision.clone(),
     });
@@ -346,6 +487,7 @@ fn controller_environment(fail_apply: bool) -> ControllerEnvironment {
         Controller::new(settings.clone(), themes.clone(), runtime, sink.clone()).unwrap();
     ControllerEnvironment {
         _dir: dir,
+        fail_apply,
         settings,
         themes,
         controller,
@@ -356,7 +498,7 @@ fn controller_environment(fail_apply: bool) -> ControllerEnvironment {
 }
 
 struct FakeRuntime {
-    fail_apply: Mutex<bool>,
+    fail_apply: Arc<Mutex<bool>>,
     applied_payloads: Arc<Mutex<Vec<RendererPayload>>>,
     renderer_revision: Arc<Mutex<u64>>,
 }

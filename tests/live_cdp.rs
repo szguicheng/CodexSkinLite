@@ -9,14 +9,16 @@ async fn probe_current_codex_dom() {
         .unwrap();
     let value = session
         .evaluate(
-            r#"JSON.stringify({
+            r#"(() => {
+              const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
+              return JSON.stringify({
               url: location.href,
-              main: !!document.querySelector('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]'),
-              header: !!document.querySelector('header[data-pip-obstacle="app-shell-header"], header[data-app-shell-header-layout], header[data-app-shell-header-edge-scroll], header[class*="_Header_"], header.app-header-tint'),
-              thread: !!document.querySelector('.thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container'),
-              composer: !!document.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome'),
-              content: !!document.querySelector('[data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]')
-            })"#,
+              main: !!main,
+              header: [...document.querySelectorAll('header[data-pip-obstacle="app-shell-header"], header[data-app-shell-header-layout], header[data-app-shell-header-edge-scroll], header[class*="_Header_"], header.app-header-tint')].some(node => node.getClientRects().length > 0),
+              thread: !!main?.querySelector('.thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container'),
+              composer: !!main?.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome'),
+              content: !!main?.querySelector('[data-thread-user-message-navigation-content], [class*="max-w-(--thread-body-max-width)"], [data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]')
+            }); })()"#,
         )
         .await
         .unwrap();
@@ -56,11 +58,13 @@ async fn injects_centered_width_into_current_codex_and_cleans_up() {
     assert_eq!(status["revision"], 987654);
     let styles = session
         .evaluate(
-            r#"JSON.stringify([
-              document.querySelector('[data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]')?.style.maxWidth,
-              document.querySelector('[data-pip-obstacle="thread-footer"], [data-codex-composer-root]')?.style.maxWidth,
-              document.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome')?.style.maxWidth
-            ])"#,
+            r#"(() => {
+              const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
+              return JSON.stringify([
+              main?.querySelector('[data-thread-user-message-navigation-content], [class*="max-w-(--thread-body-max-width)"], [data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]')?.style.maxWidth,
+              main?.querySelector('[data-pip-obstacle="thread-footer"], [data-codex-composer-root]')?.style.maxWidth,
+              main?.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome')?.style.maxWidth
+            ]); })()"#,
         )
         .await
         .unwrap();
@@ -117,18 +121,23 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
     let applied = session
         .evaluate(
             r#"(() => {
-              const main = document.querySelector('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]');
+              const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
               const thread = main?.querySelector('.thread-scroll-container[data-ds-thread-scroll="true"]');
               const composerSelector = '[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome';
-              const allComposers = [...document.querySelectorAll(composerSelector)];
+              const allComposers = [...main.querySelectorAll(composerSelector)];
               const footers = [...(thread?.querySelectorAll('[data-thread-scroll-footer]') || [])];
               const composers = thread ? [...thread.querySelectorAll(composerSelector)] : allComposers;
               const footer = footers[0];
               const composer = composers[0];
               const homeRoot = allComposers[0]?.closest('[data-codex-composer-root]');
-              const homeWrapper = homeRoot?.closest('[class*="max-w-(--thread-content-max-width)"]');
+              const homeWrapper = homeRoot?.closest('[class*="max-w-(--thread-body-max-width)"], [class*="max-w-(--thread-content-max-width)"]');
               const widthTarget = footer?.querySelector('[data-pip-obstacle="thread-footer"]') || homeWrapper;
-              const titleSurface = document.querySelector('[data-csl-header-title-surface="true"]');
+              const titleSurface = [...document.querySelectorAll('[data-csl-header-title-surface="true"]')].find(node => node.getClientRects().length > 0);
+              const nativeTitle = [...document.querySelectorAll('[data-app-shell-main-titlebar] [data-app-shell-titlebar-content]')].find(node => node.getClientRects().length > 0);
+              const titleSurfaces = [];
+              if (nativeTitle) {
+                for (let node = nativeTitle; node && node.tagName !== 'HEADER'; node = node.parentElement) titleSurfaces.push(node);
+              } else if (titleSurface) titleSurfaces.push(titleSurface);
               return JSON.stringify({
                 apiVersion: window.__CODEX_SKIN_LITE__?.apiVersion,
                 route: thread ? 'thread' : 'home',
@@ -143,14 +152,14 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
                 footerPosition: footer ? getComputedStyle(footer).position : null,
                 footerWidth: widthTarget?.style.maxWidth || null,
                 composerWidth: composer?.style.maxWidth || null,
-                titleTransparent: !!titleSurface && getComputedStyle(titleSurface).backgroundColor === 'rgba(0, 0, 0, 0)'
+                titleTransparent: titleSurfaces.length > 0 && titleSurfaces.every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(node).backgroundImage === 'none')
               });
             })()"#,
         )
         .await
         .unwrap();
     let applied: serde_json::Value = serde_json::from_str(applied.as_str().unwrap()).unwrap();
-    assert_eq!(applied["apiVersion"], 11);
+    assert_eq!(applied["apiVersion"], 20);
     assert_eq!(applied["style"], true);
     assert_eq!(applied["main"], true);
     assert_eq!(applied["image"], true);
@@ -174,7 +183,7 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
     let scroll_geometry = session
         .evaluate(
             r#"(() => {
-              const main = document.querySelector('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]');
+              const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
               const thread = main?.querySelector('.thread-scroll-container[data-ds-thread-scroll="true"]');
               const footer = thread?.querySelector('[data-thread-scroll-footer]');
               if (!thread || !footer) return JSON.stringify({ missing: true });
@@ -258,19 +267,19 @@ async fn probe_current_composer_and_header_geometry() {
                   }
                 };
               };
-              const composer = document.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome');
-              const thread = document.querySelector('.thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container');
-              const content = document.querySelector('[data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]');
-              const main = document.querySelector('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]');
-              const footers = [...document.querySelectorAll('[data-thread-scroll-footer]')];
-              const composers = [...document.querySelectorAll('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome')];
-              const titleText = [...document.querySelectorAll('header *')].find(node => node.children.length === 0 && node.textContent?.includes('修复 Claude EVA macOS 主题'));
+              const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
+              const composer = main?.querySelector('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome');
+              const thread = main?.querySelector('.thread-scroll-container[data-app-action-timeline-scroll], .thread-scroll-container');
+              const content = main?.querySelector('[data-thread-user-message-navigation-content], [class*="max-w-(--thread-body-max-width)"], [data-csl-thread-content], [class*="max-w-(--thread-content-max-width)"]');
+              const footers = [...main.querySelectorAll('[data-thread-scroll-footer]')];
+              const composers = [...main.querySelectorAll('[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome')];
+              const titleText = [...main.querySelectorAll('header *')].find(node => node.children.length === 0 && node.textContent?.includes('修复 Claude EVA macOS 主题'));
               const chain = node => {
                 const result = [];
                 for (let current = node, i = 0; current && i < 9; current = current.parentElement, i += 1) result.push(describe(current));
                 return result;
               };
-              const threadSurfaces = [...document.querySelectorAll('.thread-scroll-container')].map(threadNode => ({
+              const threadSurfaces = [...main.querySelectorAll('.thread-scroll-container')].map(threadNode => ({
                 thread: describe(threadNode),
                 ancestors: chain(threadNode).slice(1, 6),
                 footerCount: threadNode.querySelectorAll('[data-thread-scroll-footer]').length,
