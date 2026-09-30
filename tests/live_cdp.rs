@@ -125,8 +125,8 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
               const thread = main?.querySelector('.thread-scroll-container[data-ds-thread-scroll="true"]');
               const composerSelector = '[data-composer-surface-variant][data-composer-radius-variant], [class*="_ComposerLayoutRoot_"], .composer-surface-chrome';
               const allComposers = [...main.querySelectorAll(composerSelector)];
-              const footers = [...(thread?.querySelectorAll('[data-thread-scroll-footer]') || [])];
-              const composers = thread ? [...thread.querySelectorAll(composerSelector)] : allComposers;
+              const footers = thread ? [...thread.querySelectorAll('[data-thread-scroll-footer]'), ...thread.parentElement.querySelectorAll(':scope > [data-thread-scroll-footer]')] : [];
+              const composers = thread ? [...(footers[0] || thread).querySelectorAll(composerSelector)] : allComposers;
               const footer = footers[0];
               const composer = composers[0];
               const homeRoot = allComposers[0]?.closest('[data-codex-composer-root]');
@@ -147,6 +147,8 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
                 footerCount: footers.length,
                 composerCount: composers.length,
                 footerInThread: !!footer && !!thread && thread.contains(footer),
+                footerInViewport: !!footer && !!thread && thread.parentElement.contains(footer),
+                composerInFooter: !!composer && !!footer && footer.contains(composer),
                 composerInsideThread: !!composer && !!thread && thread.contains(composer),
                 footerDocked: footer?.dataset.cslComposerDock === 'true' && footer.parentElement?.hasAttribute('data-app-shell-main-content-layout'),
                 footerPosition: footer ? getComputedStyle(footer).position : null,
@@ -159,7 +161,7 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
         .await
         .unwrap();
     let applied: serde_json::Value = serde_json::from_str(applied.as_str().unwrap()).unwrap();
-    assert_eq!(applied["apiVersion"], 20);
+    assert_eq!(applied["apiVersion"], 21);
     assert_eq!(applied["style"], true);
     assert_eq!(applied["main"], true);
     assert_eq!(applied["image"], true);
@@ -169,8 +171,8 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
     if applied["route"] == "thread" {
         assert_eq!(applied["footerCount"], 1);
         assert_eq!(applied["composerCount"], 1);
-        assert_eq!(applied["footerInThread"], true);
-        assert_eq!(applied["composerInsideThread"], true);
+        assert_eq!(applied["footerInViewport"], true);
+        assert_eq!(applied["composerInFooter"], true);
         assert_eq!(applied["footerPosition"], "fixed");
     } else {
         assert_eq!(applied["footerCount"], 0);
@@ -185,7 +187,7 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
             r#"(() => {
               const main = document.querySelector('[data-ds-part="main"]') || document.querySelector('[data-app-shell-active-page="true"] main') || [...document.querySelectorAll('main[data-app-shell-main-surface], main.main-surface, main[class*="_MainContentSurface_"]')].find(node => node.getClientRects().length > 0);
               const thread = main?.querySelector('.thread-scroll-container[data-ds-thread-scroll="true"]');
-              const footer = thread?.querySelector('[data-thread-scroll-footer]');
+              const footer = thread?.querySelector('[data-thread-scroll-footer]') || thread?.parentElement.querySelector(':scope > [data-thread-scroll-footer]');
               if (!thread || !footer) return JSON.stringify({ missing: true });
               const originalScrollTop = thread.scrollTop;
               const before = footer.getBoundingClientRect();

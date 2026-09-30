@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const API_VERSION = 20;
+  const API_VERSION = 21;
   const existing = window.__CODEX_SKIN_LITE__;
   if (existing?.apiVersion === API_VERSION) return;
   const MAIN_SELECTOR =
@@ -374,7 +374,8 @@
         background-image: none !important;
       }` : ""}
       ${background.useNativeBottomGradient === false ? `
-      [data-ds-thread-scroll="true"] .sticky.bottom-0 > .bg-gradient-to-t {
+      [data-ds-thread-scroll="true"] .sticky.bottom-0 > .bg-gradient-to-t,
+      :is([data-ds-part="thread"], [data-ds-thread-scroll="true"]) > [data-thread-scroll-footer] > [aria-hidden="true"].bg-surface {
         background: transparent !important;
       }` : ""}
       ${theme.compiledCss || ""}
@@ -395,6 +396,7 @@
     const scroll = findActiveScroll(main);
     const footer =
       scroll?.querySelector("[data-thread-scroll-footer]") ||
+      scroll?.parentElement?.querySelector(":scope > [data-thread-scroll-footer]") ||
       (scrollCandidates.length === 0 ? main?.querySelector("[data-thread-scroll-footer]") : null);
     const routeAmbiguous = scrollCandidates.length > 0 && !scroll;
     const threadScope = scroll || (routeAmbiguous ? null : main);

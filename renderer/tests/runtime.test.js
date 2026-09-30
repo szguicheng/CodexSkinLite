@@ -35,11 +35,11 @@ describe("bootstrap", () => {
   it("replaces the previous renderer API version", () => {
     const window = installRuntime({
       preload(currentWindow) {
-        currentWindow.__CODEX_SKIN_LITE__ = { apiVersion: 19, cleanup() {} };
+        currentWindow.__CODEX_SKIN_LITE__ = { apiVersion: 20, cleanup() {} };
       },
     });
 
-    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(20);
+    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(21);
   });
 });
 
@@ -332,6 +332,33 @@ describe("Skin API", () => {
     payload.theme.customization.background.useNativeBottomGradient = true;
     window.__CODEX_SKIN_LITE__.apply(payload);
     expect(window.document.querySelector('#codex-skin-lite-theme').textContent).not.toContain('bg-gradient-to-t');
+  });
+
+  it.each([false, true])("toggles the solid footer backdrop with a sibling footer %s", (sibling) => {
+    const window = installRuntime({fixture: "modernScrollingComposer"});
+    const scroll = window.document.querySelector(".thread-scroll-container");
+    const footer = scroll.querySelector("[data-thread-scroll-footer]");
+    if (sibling) scroll.after(footer);
+    const parent = footer.parentElement;
+    const backdrop = window.document.createElement("div");
+    backdrop.className = "pointer-events-none absolute bottom-0 bg-surface";
+    backdrop.setAttribute("aria-hidden", "true");
+    backdrop.style.backgroundColor = "rgb(255, 255, 255)";
+    footer.prepend(backdrop);
+    const originalStyle = footer.getAttribute("style");
+    const payload = evaPayload();
+    payload.theme.customization = {background:{useNativeBottomGradient:false}, composer:{bottomInsetPx:12}};
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(backdrop).backgroundColor).toBe("transparent");
+    expect(footer.style.bottom).toBe("12px");
+    expect(footer.parentElement).toBe(parent);
+    expect(footer.querySelector('[data-ds-part="composer"]')).not.toBeNull();
+    payload.revision++;
+    payload.theme.customization.background.useNativeBottomGradient = true;
+    window.__CODEX_SKIN_LITE__.apply(payload);
+    expect(window.getComputedStyle(backdrop).backgroundColor).toBe("rgb(255, 255, 255)");
+    window.__CODEX_SKIN_LITE__.cleanup();
+    expect(footer.getAttribute("style")).toBe(originalStyle);
   });
   it("uses package artwork focus when no custom position is set", async () => {
     const window = installRuntime({ fixture: "modernThread" });
