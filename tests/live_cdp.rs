@@ -133,7 +133,7 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
               const homeWrapper = homeRoot?.closest('[class*="max-w-(--thread-body-max-width)"], [class*="max-w-(--thread-content-max-width)"]');
               const widthTarget = footer?.querySelector('[data-pip-obstacle="thread-footer"]') || homeWrapper;
               const titleSurface = [...document.querySelectorAll('[data-csl-header-title-surface="true"]')].find(node => node.getClientRects().length > 0);
-              const nativeTitle = [...document.querySelectorAll('[data-app-shell-main-titlebar] [data-app-shell-titlebar-content]')].find(node => node.getClientRects().length > 0);
+              const nativeTitle = [...document.querySelectorAll('[data-app-shell-main-titlebar] [data-app-shell-titlebar-content], [data-app-shell-main-titlebar] [data-app-shell-focus-area="main"]')].find(node => node.getClientRects().length > 0);
               const titleSurfaces = [];
               if (nativeTitle) {
                 for (let node = nativeTitle; node && node.tagName !== 'HEADER'; node = node.parentElement) titleSurfaces.push(node);
@@ -161,7 +161,7 @@ async fn injects_current_theme_into_current_codex_and_cleans_up() {
         .await
         .unwrap();
     let applied: serde_json::Value = serde_json::from_str(applied.as_str().unwrap()).unwrap();
-    assert_eq!(applied["apiVersion"], 21);
+    assert_eq!(applied["apiVersion"], 23);
     assert_eq!(applied["style"], true);
     assert_eq!(applied["main"], true);
     assert_eq!(applied["image"], true);

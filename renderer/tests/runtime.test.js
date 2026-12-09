@@ -39,7 +39,7 @@ describe("bootstrap", () => {
       },
     });
 
-    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(21);
+    expect(window.__CODEX_SKIN_LITE__.apiVersion).toBe(23);
   });
 });
 

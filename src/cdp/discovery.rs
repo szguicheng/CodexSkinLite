@@ -77,7 +77,7 @@ fn is_injectable(target: &CdpTarget) -> bool {
     }
     let title = target.title.to_ascii_lowercase();
     let url = target.url.to_ascii_lowercase();
-    if url == "app://-/index.html" {
+    if is_native_main_url(&url) {
         return true;
     }
     if title.contains("quick chat")
@@ -90,6 +90,12 @@ fn is_injectable(target: &CdpTarget) -> bool {
     is_codex_url(&url) && (title.contains("codex") || url.starts_with("https://chatgpt.com/"))
 }
 
+// Codex 26.12+ opens the main window as `index.html?restoreLastRoute=1`; overlays use `initialRoute=`.
+fn is_native_main_url(url: &str) -> bool {
+    url == "app://-/index.html"
+        || (url.starts_with("app://-/index.html?") && !url.contains("initialroute="))
+}
+
 fn is_codex_url(url: &str) -> bool {
     (url.starts_with("file://") && url.contains("index.html"))
         || url.starts_with("https://chatgpt.com/codex")
@@ -99,7 +105,7 @@ fn is_codex_url(url: &str) -> bool {
 fn target_rank(target: &CdpTarget) -> u8 {
     let title = target.title.to_ascii_lowercase();
     let url = target.url.to_ascii_lowercase();
-    if url == "app://-/index.html" {
+    if is_native_main_url(&url) {
         0
     } else if title == "codex" && url.starts_with("file://") && url.contains("index.html") {
         1

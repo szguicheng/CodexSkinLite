@@ -52,6 +52,11 @@ fn selects_native_main_with_chat_title_before_legacy_window() {
             target(title, "app://-/index.html", "page", 2),
         ];
         assert_eq!(pick_primary_target(&targets).unwrap().id, "2");
+        let targets = vec![
+            target("Codex", "file:///index.html", "page", 1),
+            target(title, "app://-/index.html?restoreLastRoute=1", "page", 2),
+        ];
+        assert_eq!(pick_primary_target(&targets).unwrap().id, "2");
     }
 }
 

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const API_VERSION = 21;
+  const API_VERSION = 23;
   const existing = window.__CODEX_SKIN_LITE__;
   if (existing?.apiVersion === API_VERSION) return;
   const MAIN_SELECTOR =
@@ -358,6 +358,9 @@
         background-size: 100% 100%, ${fillMode} !important;
         background-repeat: no-repeat, no-repeat !important;
       }
+      .macos-window-backdrop {
+        background: transparent !important;
+      }
       [data-csl-header-title-surface="true"] {
         background-color: transparent !important;
       }
@@ -367,6 +370,10 @@
       }
       ${background.useNativePageBackground === false ? `
       [data-app-shell-page-surface="true"] {
+        background-color: transparent !important;
+        background-image: none !important;
+      }
+      [data-app-shell-workspace] > .bg-surface.pointer-events-none {
         background-color: transparent !important;
       }` : ""}
       ${background.useNativeTopGradient === false ? `
