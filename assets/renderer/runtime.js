@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const API_VERSION = 23;
+  const API_VERSION = 24;
   const existing = window.__CODEX_SKIN_LITE__;
   if (existing?.apiVersion === API_VERSION) return;
   const MAIN_SELECTOR =
@@ -360,6 +360,11 @@
       }
       .macos-window-backdrop {
         background: transparent !important;
+      }
+      /* clip-path makes a backdrop root, so main's backdrop-filter would never see the page image. */
+      [class*="macPane-"]:has(> [data-ds-part="main"]) {
+        clip-path: none !important;
+        overflow: clip !important;
       }
       [data-csl-header-title-surface="true"] {
         background-color: transparent !important;
